@@ -19,6 +19,7 @@ DRY_RUN=1 npm run dev              # loads .env; logs in and selects but doesn't
 
 Python helpers (use `.venv`, `pip install -r requirements.txt`):
 - `python labeler.py` renames every image/.mp4 in `img_staging/` to Claude-generated alt text. Videos are labeled from 3 ffmpeg-extracted frames, so ffmpeg must be installed locally.
+- `python fetch_inaturalist.py -n 20` downloads wild wombat photos from iNaturalist into `img_staging/` as `Photo by <observer> - inaturalist <obs id>.jpg`, so `labeler.py` adds the credit. It filters on research grade, non-captive and each *photo's* license (CC0/CC BY/CC BY-NC, since the bot reposts with credit), takes one photo per observation, and logs photo ids to `inaturalist_fetched.txt` (committed) because labeling renames the files. stdlib only; iNaturalist asks for ≤1 request/s.
 - `python cleanup-posted-images.py` moves files listed in `img/image_list.txt` from `img/` to `img_posted/` and appends them to `img_posted/posted_images.txt`.
 
 ## How it works

@@ -14,6 +14,7 @@ As a safety net against a lost record (e.g. the post succeeded but committing th
 
 0. Setup python env: `source .venv/bin/activate` / `pip install -r /path/to/requirements.txt` / etc.
 1. Add images (or `.mp4` videos — labeling these needs `ffmpeg`) to the `/img_staging` directory
+   - For wild wombats, `python fetch_inaturalist.py -n 20` downloads the most-favorited research-grade, non-captive iNaturalist photos licensed CC0, CC BY or CC BY-NC, named so the labeler credits the photographer. Downloaded photo ids go in `inaturalist_fetched.txt` (commit it) so later runs fetch new ones. `--dry-run` lists without downloading; `--help` for other options.
 2. Export `ANTHROPIC_API_KEY`, then run `python labeler.py` to rename the images with Claude-generated alt text
 3. Move the images to the `/img` directory
 
