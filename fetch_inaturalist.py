@@ -65,8 +65,24 @@ def observer_name(obs):
   return re.sub(r"[/\\:\x00-\x1f]", " ", name).strip()
 
 
+# iNaturalist annotation ids: (attribute, value). Remains are research grade too.
+ALIVE_OR_DEAD, DEAD = 17, 19
+EVIDENCE, ORGANISM = 22, 24  # other evidence values: scat, track, bone, burrow ("construction")...
+
+
+def shows_live_wombat(obs):
+  """False if annotated as dead, or as evidence (bones, scat, tracks, burrows) rather than the animal."""
+  for a in obs.get("annotations", []):
+    attr, value = a.get("controlled_attribute_id"), a.get("controlled_value_id")
+    if (attr, value) == (ALIVE_OR_DEAD, DEAD) or (attr == EVIDENCE and value != ORGANISM):
+      return False
+  return True
+
+
 def pick_photo(obs, licenses, min_size, fetched):
   """The observation's first licensed, big-enough photo; None if one of its photos was already fetched."""
+  if not shows_live_wombat(obs):
+    return None
   photos = obs.get("photos", [])
   if any(str(photo["id"]) in fetched for photo in photos):
     return None  # one photo per sighting: the rest are usually near-identical
