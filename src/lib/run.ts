@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { altTextFromPath, listCandidates, shuffle } from "./getImage.js";
+import { altTextFromPath, isVideo, listCandidates, shuffle } from "./getImage.js";
 import { readPosted, recordPosted } from "./postedLog.js";
 
 /** The parts of the Bluesky client that the posting flow depends on. */
@@ -49,22 +49,45 @@ export async function runOnce(opts: RunOptions): Promise<RunResult> {
     return false;
   });
 
-  const [chosen] = shuffle(eligible, random);
+  const order = shuffle(eligible, random);
+  const [chosen] = order;
 
   if (!chosen) {
     throw new Error(`No unposted images or videos left in ${imageDir}. Add more images (see README).`);
   }
 
-  const image = path.join(imageDir, chosen);
-  log("Selected image:", image);
+  log("Selected image:", path.join(imageDir, chosen));
 
   if (dryRun) {
     log("Dry run: not posting or recording");
-    return { image };
+    return { image: path.join(imageDir, chosen) };
   }
 
-  const { uri } = await poster.postMedia(image, text);
-  recordPosted(listPath, chosen);
-  log("Posted:", uri);
-  return { image, uri };
+  const post = async (file: string): Promise<RunResult> => {
+    const image = path.join(imageDir, file);
+    const { uri } = await poster.postMedia(image, text);
+    recordPosted(listPath, file);
+    log("Posted:", uri);
+    return { image, uri };
+  };
+
+  if (!isVideo(chosen)) return post(chosen);
+
+  // Bluesky's video service occasionally fails a job (e.g. pds_upload_failure on
+  // 2026-12-18). Retry once, then post a photo so the day isn't lost. The video
+  // stays unrecorded, so it comes up again another day.
+  let videoError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await post(chosen);
+    } catch (err) {
+      videoError = err;
+      log(`Video upload attempt ${attempt} failed: ${String(err)}`);
+    }
+  }
+  const fallback = order.find((file) => !isVideo(file));
+  if (!fallback) throw videoError;
+  log(`::warning::Video ${chosen} failed twice (${String(videoError)}); posting a photo instead`);
+  log("Selected image:", path.join(imageDir, fallback));
+  return post(fallback);
 }

@@ -6,7 +6,7 @@ Bot based on a [template repo for building Bluesky bots that post on their own s
 
 When run, it picks a random image or `.mp4` video from `/img` that isn't listed in `img/image_list.txt`, posts it (images are rescaled to fit Bluesky's 1MB limit; videos are uploaded as-is, up to 300MB), and only then appends the filename to the list. Alt text is the filename minus its extension.
 
-**Video length isn't checked.** Only the 300MB size limit is enforced. Bluesky also caps video duration, but there's no official published number (third-party sources cite 3–10 minutes), so keep clips short. A too-long video will make that day's post fail.
+**Video length isn't checked.** Only the 300MB size limit is enforced. Bluesky also caps video duration, but there's no official published number (third-party sources cite 3–10 minutes), so keep clips short. A video that fails to upload (too long, or a hiccup at Bluesky's video service) is retried once, then the bot posts a photo instead and flags a warning on the workflow run; the video stays in the queue.
 
 As a safety net against a lost record (e.g. the post succeeded but committing the list failed), it also checks the account's last 100 posts and skips — and back-fills into the list — anything whose alt text is already on Bluesky. If nothing unposted is left, the run fails with a clear error so GitHub emails you.
 

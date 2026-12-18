@@ -7,16 +7,23 @@ import { makeTmpDir, makeImages } from "./helpers.js";
 
 type FakePoster = Poster & { posted: string[] };
 
-function fakePoster(opts: { recent?: string[]; failPost?: boolean; failFeed?: boolean } = {}): FakePoster {
+function fakePoster(
+  opts: { recent?: string[]; failPost?: boolean; failFeed?: boolean; videoFailures?: number } = {},
+): FakePoster & { attempts: string[] } {
   const posted: string[] = [];
+  const attempts: string[] = [];
+  let videoFailures = opts.videoFailures ?? 0;
   return {
     posted,
+    attempts,
     async recentAltTexts() {
       if (opts.failFeed) throw new Error("feed down");
       return new Set([...(opts.recent ?? []), ...posted.map(altTextFromPath)]);
     },
     async postMedia(imagePath: string) {
+      attempts.push(path.basename(imagePath));
       if (opts.failPost) throw new Error("upload failed");
+      if (imagePath.endsWith(".mp4") && videoFailures-- > 0) throw new Error("Video processing failed: pds_upload_failure");
       posted.push(imagePath);
       return { uri: `at://did:plc:test/app.bsky.feed.post/${posted.length}` };
     },
@@ -108,5 +115,51 @@ describe("select → post → record", () => {
     await expect(runOnce({ poster, imageDir: dir, listPath, log: silent })).rejects.toThrow(/no unposted/i);
     expect(poster.posted).toEqual([]);
     expect(listed()).toContain("three.jpg");
+  });
+});
+
+describe("when a video fails to upload", () => {
+  let dir: string;
+  let listPath: string;
+  // With random() ≈ 1 the shuffle keeps directory order, so clip.mp4 is picked first.
+  const videoFirst = () => 0.99;
+
+  beforeEach(async () => {
+    dir = makeTmpDir();
+    listPath = path.join(dir, "image_list.txt");
+    fs.writeFileSync(path.join(dir, "clip.mp4"), "not really a video");
+    await makeImages(dir, ["one.jpg", "two.jpg"]);
+  });
+
+  const listed = () => (fs.existsSync(listPath) ? fs.readFileSync(listPath, "utf-8").split("\n").filter(Boolean) : []);
+
+  it("retries the video once", async () => {
+    const poster = fakePoster({ videoFailures: 1 });
+    await runOnce({ poster, imageDir: dir, listPath, log: silent, random: videoFirst });
+    expect(poster.attempts).toEqual(["clip.mp4", "clip.mp4"]);
+    expect(listed()).toEqual(["clip.mp4"]);
+  });
+
+  it("posts a photo instead, leaves the video unrecorded, and warns", async () => {
+    const poster = fakePoster({ videoFailures: Infinity });
+    const log = vi.fn();
+    const result = await runOnce({ poster, imageDir: dir, listPath, log, random: videoFirst });
+    expect(poster.attempts).toEqual(["clip.mp4", "clip.mp4", "one.jpg"]);
+    expect(result.image).toBe(path.join(dir, "one.jpg"));
+    expect(listed()).toEqual(["one.jpg"]);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/::warning::.*clip\.mp4.*pds_upload_failure/);
+  });
+
+  it("fails the run if no photo is left to fall back to", async () => {
+    fs.writeFileSync(listPath, "one.jpg\ntwo.jpg\n");
+    const poster = fakePoster({ videoFailures: Infinity });
+    await expect(runOnce({ poster, imageDir: dir, listPath, log: silent })).rejects.toThrow(/pds_upload_failure/);
+    expect(listed()).toEqual(["one.jpg", "two.jpg"]);
+  });
+
+  it("does not fall back when a photo fails", async () => {
+    const poster = fakePoster({ failPost: true });
+    await expect(runOnce({ poster, imageDir: dir, listPath, log: silent, random: () => 0 })).rejects.toThrow("upload failed");
+    expect(poster.attempts).toEqual(["one.jpg"]);
   });
 });
